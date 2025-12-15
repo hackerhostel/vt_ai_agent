@@ -1,0 +1,7 @@
+{
+  "name": "VT Transport Agent",
+  "description": "AI-powered transport logistics agent for booking and tracking jobs using Voice and Text.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
