@@ -3,7 +3,7 @@ import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { Mic, MicOff, Phone, PhoneOff, BarChart2, Activity } from 'lucide-react';
 import { useJobs } from '../contexts/JobsContext';
 import { useCompany } from '../contexts/CompanyContext';
-import { bookTransportJobTool, validateAddressTool } from '../services/geminiTools';
+import { bookTransportJobTool } from '../services/geminiTools';
 import { base64ToUint8Array, arrayBufferToBase64, decodeAudioData, convertFloat32To16kHzPCM } from '../services/audioUtils';
 import { ToolCallArgs } from '../types';
 
@@ -24,6 +24,7 @@ const VoiceAgent: React.FC = () => {
   
   // Gemini Session Refs
   const sessionPromise = useRef<Promise<any> | null>(null); 
+  const activeSession = useRef<any>(null);
   const isSessionActive = useRef<boolean>(false);
   
   // Playback State
@@ -51,10 +52,12 @@ const VoiceAgent: React.FC = () => {
       const ai = new GoogleGenAI({ apiKey });
 
       // 1. Setup Audio Contexts
-      // Initialize without specific sample rate - let browser decide native rate
-      // This prevents issues where 16000 is requested but not supported perfectly by hardware
       inputAudioContext.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      await inputAudioContext.current.resume();
+      try {
+        await inputAudioContext.current.resume();
+      } catch (e) {
+        console.warn("Failed to resume input audio context:", e);
+      }
 
       outputAudioContext.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
       
@@ -71,8 +74,8 @@ const VoiceAgent: React.FC = () => {
           speechConfig: {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } },
           },
-          systemInstruction: systemInstruction,
-          tools: [{ functionDeclarations: [bookTransportJobTool, validateAddressTool] }],
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          tools: [{ functionDeclarations: [bookTransportJobTool] }],
         };
 
       sessionPromise.current = ai.live.connect({
@@ -96,7 +99,7 @@ const VoiceAgent: React.FC = () => {
                 processor.current = processorNode;
                 
                 processorNode.onaudioprocess = (e) => {
-                    if (!isSessionActive.current) return;
+                    if (!isSessionActive.current || !activeSession.current) return;
 
                     const inputData = e.inputBuffer.getChannelData(0);
                     
@@ -104,23 +107,34 @@ const VoiceAgent: React.FC = () => {
                     const pcm16Data = convertFloat32To16kHzPCM(inputData, ctx.sampleRate);
                     const base64Data = arrayBufferToBase64(pcm16Data.buffer);
 
-                    sessionPromise.current?.then((session: any) => {
-                         if (isSessionActive.current) {
-                             session.sendRealtimeInput({
-                                media: {
-                                    mimeType: 'audio/pcm;rate=16000',
-                                    data: base64Data
-                                }
-                             });
-                         }
-                    }).catch(err => {
+                    try {
+                         activeSession.current.sendRealtimeInput({
+                            media: {
+                                mimeType: 'audio/pcm;rate=16000',
+                                data: base64Data
+                            }
+                         });
+                    } catch (err) {
                         console.error("Error sending input:", err);
-                    });
+                    }
                 };
                 
                 source.connect(processorNode);
                 processorNode.connect(ctx.destination);
             }
+            
+            // Send an empty message to trigger the model's turn (Greeting)
+            // This is a workaround as sometimes the model waits for audio
+             setTimeout(() => {
+                if (activeSession.current) {
+                    activeSession.current.sendRealtimeInput({
+                        media: {
+                            mimeType: 'audio/pcm;rate=16000',
+                            data: "" // Empty data trigger
+                        }
+                    });
+                }
+             }, 100);
           },
           onmessage: async (message: LiveServerMessage) => {
             try {
@@ -164,39 +178,15 @@ const VoiceAgent: React.FC = () => {
                             const args = fc.args as unknown as ToolCallArgs;
                             const newId = addJob(args);
                             
-                            sessionPromise.current?.then((session: any) => {
-                                if (isSessionActive.current) {
-                                    session.sendToolResponse({
-                                        functionResponses: [{
-                                            id: fc.id,
-                                            name: fc.name,
-                                            response: { result: `Success. Job booked with ID ${newId}. Confirm details to user.` }
-                                        }]
-                                    });
-                                }
-                            });
-                        } else if (fc.name === 'validateAddress') {
-                            const address = fc.args['address'] as string;
-                            console.log(`System: Validating address: ${address}...`);
-                            
-                            const isValid = address.length > 5; 
-                            const mockFormatted = isValid ? `${address} (Verified)` : address;
-
-                            sessionPromise.current?.then((session: any) => {
-                                if (isSessionActive.current) {
-                                    session.sendToolResponse({
-                                        functionResponses: [{
-                                            id: fc.id,
-                                            name: fc.name,
-                                            response: { 
-                                                isValid: isValid,
-                                                formattedAddress: mockFormatted,
-                                                message: isValid ? "Address found." : "Address not found."
-                                            }
-                                        }]
-                                    });
-                                }
-                            });
+                            if (activeSession.current) {
+                                activeSession.current.sendToolResponse({
+                                    functionResponses: [{
+                                        id: fc.id,
+                                        name: fc.name,
+                                        response: { result: `Success. Job booked with ID ${newId}. Confirm details to user.` }
+                                    }]
+                                });
+                            }
                         }
                     }
                 }
@@ -207,6 +197,7 @@ const VoiceAgent: React.FC = () => {
           onclose: (event) => {
             console.log('Gemini Live Connection Closed', event);
             isSessionActive.current = false;
+            activeSession.current = null;
             setStatus('disconnected');
             setConnected(false);
           },
@@ -219,6 +210,9 @@ const VoiceAgent: React.FC = () => {
         }
       });
       
+      const session = await sessionPromise.current;
+      activeSession.current = session;
+      
     } catch (err) {
       console.error("Connection failed", err);
       setStatus('error');
@@ -227,6 +221,7 @@ const VoiceAgent: React.FC = () => {
 
   const disconnect = () => {
     isSessionActive.current = false;
+    activeSession.current = null;
     
     // Stop tracks
     if (streamRef.current) {
@@ -268,14 +263,14 @@ const VoiceAgent: React.FC = () => {
   };
 
   return (
-    <div className="h-[calc(100vh-140px)] flex justify-center items-center">
+    <div className="min-h-[calc(100vh-140px)] w-full flex flex-col items-center justify-center p-4">
        
-       {/* Visualizer & Controls */}
-       <div className="w-full max-w-2xl bg-slate-900 rounded-3xl relative overflow-hidden flex flex-col items-center justify-center shadow-2xl aspect-square md:aspect-video">
+       {/* Visualizer & Controls Container */}
+       <div className="w-full max-w-3xl bg-slate-900 rounded-3xl relative overflow-hidden flex flex-col items-center justify-center shadow-2xl py-12 px-4 sm:px-8">
           {/* Background Gradient */}
-          <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-blue-900/30 to-slate-900"></div>
+          <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-blue-900/30 to-slate-900 pointer-events-none"></div>
           
-          <div className="relative z-10 flex flex-col items-center gap-10">
+          <div className="relative z-10 flex flex-col items-center gap-8 w-full">
              {/* Status Indicator */}
              <div className={`px-5 py-2 rounded-full text-sm font-semibold border flex items-center gap-2.5 transition-all
                 ${status === 'connected' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 
@@ -287,14 +282,14 @@ const VoiceAgent: React.FC = () => {
              </div>
 
              {/* Visualizer Placeholder */}
-             <div className="relative">
+             <div className="relative my-4">
                 {status === 'connected' && (
                     <>
                         <div className="absolute inset-0 rounded-full border-2 border-blue-500/30 animate-[ping_2s_cubic-bezier(0,0,0.2,1)_infinite]"></div>
                         <div className="absolute inset-0 rounded-full border-2 border-cyan-500/20 animate-[ping_3s_cubic-bezier(0,0,0.2,1)_infinite] delay-75"></div>
                     </>
                 )}
-                <div className="w-48 h-48 rounded-full border-4 border-slate-700/50 flex items-center justify-center bg-slate-800/50 backdrop-blur-sm z-10 relative shadow-xl">
+                <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-full border-4 border-slate-700/50 flex items-center justify-center bg-slate-800/50 backdrop-blur-sm z-10 relative shadow-xl">
                     <div className="text-white opacity-90 transition-all duration-500 transform">
                         {status === 'connected' ? 
                             <Activity size={80} className="text-blue-400 animate-[pulse_2s_ease-in-out_infinite]" /> : 
@@ -305,24 +300,38 @@ const VoiceAgent: React.FC = () => {
              </div>
 
              {/* Controls */}
-             <div className="flex gap-6 mt-4">
+             <div className="flex flex-wrap justify-center gap-4 sm:gap-6 mt-2 w-full">
                 {!connected ? (
                     <button 
                         onClick={connect}
                         disabled={status === 'connecting'}
-                        className="flex items-center gap-3 px-10 py-5 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white rounded-full font-bold text-xl transition-all shadow-lg hover:shadow-blue-500/40 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105"
+                        className="flex items-center gap-3 px-8 py-4 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white rounded-full font-bold text-lg sm:text-xl transition-all shadow-lg hover:shadow-blue-500/40 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105 active:scale-95"
                     >
-                        <Phone size={28} /> Start Call
+                        <Phone size={24} /> Start Call
                     </button>
                 ) : (
                     <>
                         <button 
                             onClick={toggleMute}
-                            className={`p-6 rounded-full transition-all shadow-lg ${isMuted ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50' : 'bg-slate-700 text-white hover:bg-slate-600 ring-1 ring-slate-600'}`}
+                            className={`p-4 sm:p-5 rounded-full transition-all shadow-lg ${isMuted ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50' : 'bg-slate-700 text-white hover:bg-slate-600 ring-1 ring-slate-600'}`}
                             title={isMuted ? "Unmute" : "Mute"}
                         >
-                            {isMuted ? <MicOff size={28} /> : <Mic size={28} />}
+                            {isMuted ? <MicOff size={24} /> : <Mic size={24} />}
                         </button>
                         <button 
                             onClick={disconnect}
-                            className="flex items-center gap-3 px-8 py-5 bg-red-600 hover:bg-red-500 text-white rounded-full font-bold text-xl transition-all shadow-lg hover:shadow-red-500/40 transform hover:
+                            className="flex items-center gap-3 px-6 py-4 bg-red-600 hover:bg-red-500 text-white rounded-full font-bold text-lg transition-all shadow-lg hover:shadow-red-500/40 transform hover:scale-105 active:scale-95"
+                        >
+                            <PhoneOff size={24} /> End
+                        </button>
+                    </>
+                )}
+             </div>
+          </div>
+       </div>
+
+    </div>
+  );
+};
+
+export default VoiceAgent;

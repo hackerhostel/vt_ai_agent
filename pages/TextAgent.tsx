@@ -4,7 +4,7 @@ import { Send, Bot, User as UserIcon, Loader2, Info } from 'lucide-react';
 import { useJobs } from '../contexts/JobsContext';
 import { useCompany } from '../contexts/CompanyContext';
 import { Message, ToolCallArgs } from '../types';
-import { bookTransportJobTool, validateAddressTool } from '../services/geminiTools';
+import { bookTransportJobTool } from '../services/geminiTools';
 
 const TextAgent: React.FC = () => {
   const { addJob } = useJobs();
@@ -26,7 +26,7 @@ const TextAgent: React.FC = () => {
       model: 'gemini-2.5-flash',
       config: {
         systemInstruction: systemInstruction,
-        tools: [{ functionDeclarations: [bookTransportJobTool, validateAddressTool] }],
+        tools: [{ functionDeclarations: [bookTransportJobTool] }],
       },
     });
   }, [ai, systemInstruction]);
@@ -64,24 +64,6 @@ const TextAgent: React.FC = () => {
                 id: call.id,
               }
             });
-          } else if (call.name === 'validateAddress') {
-             const address = call.args['address'] as string;
-             // Mock Google Maps Validation Logic
-             // In a real app, you would fetch from Google Places API here.
-             const isValid = address.length > 5; // Simple mock check
-             const mockFormatted = isValid ? `${address} (Verified)` : address;
-             
-             toolResponses.push({
-                functionResponse: {
-                    name: 'validateAddress',
-                    response: { 
-                        isValid: isValid,
-                        formattedAddress: mockFormatted,
-                        message: isValid ? "Address found." : "Address not found."
-                    },
-                    id: call.id
-                }
-             });
           }
         }
         

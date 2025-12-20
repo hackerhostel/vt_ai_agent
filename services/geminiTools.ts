@@ -10,6 +10,10 @@ export const bookTransportJobTool: FunctionDeclaration = {
         type: Type.STRING,
         description: 'Name of the client or company booking the transport.',
       },
+      contactNumber: {
+        type: Type.STRING,
+        description: 'Contact phone number of the client.',
+      },
       originAddress: {
         type: Type.STRING,
         description: 'Full address where the shipment starts (Origin).',
@@ -31,21 +35,6 @@ export const bookTransportJobTool: FunctionDeclaration = {
         description: 'Special instructions for the driver or handling.',
       },
     },
-    required: ['clientName', 'originAddress', 'destinationAddress', 'date', 'time', 'instructions'],
-  },
-};
-
-export const validateAddressTool: FunctionDeclaration = {
-  name: 'validateAddress',
-  description: 'Validate an address using Google Maps API to ensure it exists and get the formatted address.',
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      address: {
-        type: Type.STRING,
-        description: 'The address to validate.',
-      },
-    },
-    required: ['address'],
+    required: ['clientName', 'contactNumber', 'originAddress', 'destinationAddress', 'date', 'time', 'instructions'],
   },
 };

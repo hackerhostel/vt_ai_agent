@@ -9,6 +9,7 @@ export enum JobStatus {
 export interface Job {
   id: string;
   clientName: string;
+  contactNumber: string;
   originAddress: string;
   destinationAddress: string;
   date: string;
@@ -26,6 +27,7 @@ export interface Message {
 
 export interface ToolCallArgs {
   clientName: string;
+  contactNumber: string;
   originAddress: string;
   destinationAddress: string;
   date: string;

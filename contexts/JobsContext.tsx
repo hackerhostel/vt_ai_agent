@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import { Job, JobStatus } from '../types';
 import { MOCK_JOBS } from '../constants';
 
@@ -10,8 +10,25 @@ interface JobsContextType {
 const JobsContext = createContext<JobsContextType | undefined>(undefined);
 
 export const JobsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // Fix type mismatch by mapping string status to Enum if needed, or just casting for mock data
-  const [jobs, setJobs] = useState<Job[]>(MOCK_JOBS as unknown as Job[]);
+  // Initialize state from localStorage if available, otherwise use MOCK_JOBS
+  const [jobs, setJobs] = useState<Job[]>(() => {
+    try {
+      const savedJobs = localStorage.getItem('vt_transport_jobs');
+      return savedJobs ? JSON.parse(savedJobs) : (MOCK_JOBS as unknown as Job[]);
+    } catch (error) {
+      console.error('Error loading jobs from localStorage:', error);
+      return MOCK_JOBS as unknown as Job[];
+    }
+  });
+
+  // Save to localStorage whenever jobs change
+  useEffect(() => {
+    try {
+      localStorage.setItem('vt_transport_jobs', JSON.stringify(jobs));
+    } catch (error) {
+      console.error('Error saving jobs to localStorage:', error);
+    }
+  }, [jobs]);
 
   const addJob = (newJobData: Omit<Job, 'id' | 'status' | 'driver'>) => {
     const newId = `#VT-2024-${Math.floor(1000 + Math.random() * 9000)}`;

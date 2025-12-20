@@ -1,5 +1,5 @@
 import React from 'react';
-import { Truck, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -13,10 +13,11 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Link to="/" className="flex items-center gap-2 group">
-              <div className="bg-blue-600 p-2 rounded-lg text-white group-hover:bg-blue-700 transition-colors">
-                <Truck size={24} />
-              </div>
-              <span className="text-xl font-bold tracking-tight">VT Transport</span>
+              <img 
+                src="https://i.ibb.co/60qX5rN/VT-Logo-Final.png" 
+                alt="VT Transport" 
+                className="h-12 w-auto object-contain"
+              />
             </Link>
           </div>
 
